@@ -169,8 +169,8 @@ Set it up now, so a switch (section 9) is only a DNS change and a button.
    `STANDBY_VERCEL_TEAM_SLUG` (the team's slug in its URL).
 6. Run **Actions → Deploy standby** once with the stack's `APP_VERSION`, then sign in on the
    deployment's own `….vercel.app` address. That proves the settings. It also marks the standby
-   **used** (a sign-in writes a session row): run `standby-clear --yes` afterwards, as after a fire
-   drill.
+   **used** (a sign-in writes a session row): run `standby-clear --yes --drill` afterwards, as after a
+   fire drill.
 7. Leave the project on the Hobby plan while idle. Upgrade to **Pro** on the day it serves the shop.
 
 ---
@@ -221,11 +221,12 @@ whether it has been **used** since, and its counts next to the live ones.
 
 **The guard:** the moment anything is written to the standby (a sale, an edit, even someone signing
 in), it is marked **used**. From then on the nightly copy **refuses to overwrite it** and says *"the
-standby has been used since the last copy"* until someone runs `standby-clear --yes`. This protects
-sales made on the standby during an emergency. **Only run `standby-clear --yes`** after a fire drill, or
-after the standby's data has been brought back to the server (section 9.2). If the standby was written
-to **after** `restore-from-standby` copied it, `standby-clear` refuses: those changes are not on the
-server yet.
+standby has been used since the last copy"* until someone runs `standby-clear`. This protects
+sales made on the standby during an emergency. **Only clear it** after the standby's data has been
+brought back to the server (section 9.2: `standby-clear --yes`), or after a fire drill or test sign-in
+(`standby-clear --yes --drill`). `standby-clear --yes` refuses when the standby was used but its data
+was never brought back (`restore-from-standby` hasn't run, or failed), and when it was written to
+**after** `restore-from-standby` copied it: those changes are not on the server yet.
 
 **While `STANDBY_SYNC=off`**, every backup still runs but sends a **fail** ping saying *"standby
 PAUSED"*. That is on purpose: a pause forgotten after a switch would otherwise leave the standby
@@ -245,7 +246,7 @@ The jobs **Console:** **Portainer → Containers → `…-jobs-1` → Console** 
 | `restore <file> --for-real` | A real restore (8.2) |
 | `standby-status` | The standby's state (section 7) |
 | `standby-now` | Loads the newest R2 backup into the standby now (without a new backup) |
-| `standby-clear --yes` | Clears the "used" mark (section 7: only when the standby's data is safe). `--yes --force` only if it refuses and you are sure the later changes aren't needed |
+| `standby-clear --yes` | Clears the "used" mark (section 7: only when the standby's data is safe). `--yes --drill` after a fire drill or test sign-in. `--yes --force` only if it refuses and you are sure the changes on the standby aren't needed |
 | `restore-from-standby --for-real` | Back to the server after working on the standby (9.2) |
 
 ### 8.1 What is saved, and where
@@ -332,7 +333,7 @@ The whole of section 9, for practice, with the shop **closed**:
    open an invoice. **Don't** create real data.
 2. Section 9.1 step 5 backwards (DNS back to the tunnel), `STANDBY_SYNC=on`, Update the stack. **Skip
    `restore-from-standby`**: nothing real happened on the standby.
-3. Signing in on the standby marked it **used** (a session row). Run `standby-clear --yes`, then
+3. Signing in on the standby marked it **used** (a session row). Run `standby-clear --yes --drill`, then
    `backup-now` → *"Finished OK"*.
 4. Write the result in the practice log (8.3). Anything that didn't go as written: fix this guide.
 
@@ -352,7 +353,7 @@ The whole of section 9, for practice, with the shop **closed**:
 | Can't download the image | GitHub token expired: new token, update the registry in Portainer |
 | The monitor says a backup was missed, or the log says *"No backup was saved"* | jobs → Logs: the line starting `PROBLEM:` says why (R2 settings, internet…). Fix it, then `backup-now` |
 | Log says *"The R2 backup was saved (…), but the standby is out of date"* | The backup is fine; the standby kept its previous copy. The reason follows. Neon down or its limit reached → check Neon's dashboard (section 8.4), then `standby-now` |
-| Log says *"the standby has been used since the last copy"* | Someone wrote to the standby. Was it a fire drill or a finished emergency (data brought back)? Then `standby-clear --yes`. If you don't know why, **don't clear it**: `standby-status`, and ask the developer |
+| Log says *"the standby has been used since the last copy"* | Someone wrote to the standby. A finished emergency (data brought back with `restore-from-standby`)? Then `standby-clear --yes`. A fire drill or test sign-in? `standby-clear --yes --drill`. If you don't know why, **don't clear it**: `standby-status`, and ask the developer |
 | Log says *"points at a database that already has data but isn't a standby copy"* or *"this standby belongs to another company"* | `STANDBY_DATABASE_URL` is wrong (a live database, or another company's Neon project). Nothing was changed. Put this company's own Neon address (3.3), Update the stack, then `standby-now` |
 | The monitor gets *"standby PAUSED"* every night | `STANDBY_SYNC` is still `off` from a switch or drill. Back on the server? Set it to `on` and Update the stack |
 | `Deploy standby` says *"No such release"* | The version typed isn't a release tag. Use the exact `APP_VERSION` from the settings file, e.g. `v1.4.0` |

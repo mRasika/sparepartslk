@@ -5,7 +5,9 @@
 --                          (e.g. a live database pasted by mistake)
 --   STANDBY_OTHER_COMPANY  the standby belongs to another company (a settings file copied over)
 --   STANDBY_USED           the standby has been written to since the last load (the shop worked on it)
--- psql variable: company (COMPANY_SLUG).
+-- Then drops every "public" table the backup doesn't have (one a later release dropped or renamed),
+-- so the standby holds exactly the backup's tables and its row counts match the backup's.
+-- psql variables: company (COMPANY_SLUG), keep_tables (the backup's public tables, comma-separated).
 
 -- Before anything is created: is this a database that already holds app data without being a standby?
 select set_config('standby.company', :'company', true);
@@ -58,5 +60,23 @@ begin
   if found and s.used_at is not null then
     raise exception 'STANDBY_USED %', to_char(s.used_at at time zone 'Asia/Colombo', 'YYYY-MM-DD HH24:MI');
   end if;
+end;
+$$;
+
+-- Tables the backup no longer has. Only after the guard: a used standby is never touched. An empty
+-- list means the backup's table list couldn't be read: drop nothing and stop.
+select set_config('standby.keep_tables', :'keep_tables', true);
+do $$
+declare
+  keep text[] := string_to_array(current_setting('standby.keep_tables'), ',');
+  t text;
+begin
+  if coalesce(array_length(keep, 1), 0) = 0 then
+    raise exception 'the backup has no tables (damaged file?)';
+  end if;
+  for t in select tablename from pg_tables where schemaname = 'public' and tablename <> all(keep) loop
+    raise notice 'Dropping table % (no longer in the backup)', t;
+    execute format('drop table public.%I cascade', t);
+  end loop;
 end;
 $$;

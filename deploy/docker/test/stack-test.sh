@@ -308,14 +308,28 @@ check "Standby used: the fail ping says why" fail_pinged_with "standby"
 check "Standby used: still refused with STANDBY_SYNC=on set explicitly" refuses -e STANDBY_SYNC=on
 check "Standby used: the sale made there is still there" \
   test "$(ssql "select count(*) from customers where name = 'Sale made on the standby'")" = 1
-check "Standby-clear: allowed after checking" stack exec -T jobs standby-clear --yes
+clear_refused_never_copied() {
+  local out
+  out="$(stack exec -T jobs standby-clear --yes 2>&1)" && return 1
+  grep -q "never copied to this server" <<<"$out" || { echo "$out" | tail -3; return 1; }
+}
+check "Standby-clear: refuses a used standby whose data was never copied back" clear_refused_never_copied
+check "Standby-clear: --force clears it after checking" stack exec -T jobs standby-clear --yes --force
 check "Standby-clear: the next backup-now loads again" run_backup
 check "Standby-clear: the standby now matches the live database again" test "$(standby_counts)" = "$(live_counts)"
+
+# A table that a later release dropped (here: one only the standby has) must not stay on the standby
+# and fail the row check every night.
+ssql "create table public.dropped_by_a_release (x int); insert into public.dropped_by_a_release values (1)" >/dev/null
+check "Standby: a table no longer in the backup doesn't fail the copy" run_backup
+check "Standby: that table is gone from the standby" \
+  test "$(ssql "select count(*) from pg_tables where schemaname = 'public' and tablename = 'dropped_by_a_release'")" = 0
+check "Standby: still the same rows as the live database" test "$(standby_counts)" = "$(live_counts)"
 
 # A sign-in on the standby (e.g. during the fire drill) writes a session row: that counts as used.
 ssql "insert into session (token, user_id, expires_at) select 'drill-token', id, now() + interval '1 day' from \"user\" limit 1" >/dev/null
 check "Standby: a sign-in there marks it as used" test "$(ssql 'select used_at is not null from standby_meta.sync')" = t
-stack exec -T jobs standby-clear --yes >/dev/null 2>&1
+check "Standby-clear: --drill clears a standby used only for a drill" stack exec -T jobs standby-clear --yes --drill
 run_backup >/dev/null
 
 # A load that breaks halfway must leave yesterday's standby exactly as it was. A view on the standby
@@ -378,7 +392,16 @@ check "Standby paused: the fail ping nags until it is turned back on" fail_pinge
 # without the standby's guard triggers.
 ssql "update customers set name = 'Renamed on the standby' where name = 'Docker Test Customer'" >/dev/null
 stack stop app >/dev/null 2>&1
+# A run that fails (here: the database to replace doesn't exist) must not mark the standby as copied,
+# or standby-clear would let the next backup wipe it.
+failed_copy() {
+  stack exec -T jobs sh -c 'DATABASE_URL="${DATABASE_URL%/*}/no_such_db" restore-from-standby --for-real' >/dev/null 2>&1 && return 1
+  test "$(ssql 'select copied_at is null from standby_meta.sync')" = t
+}
+check "Back to Oracle: a failed restore-from-standby doesn't mark the standby as copied" failed_copy
+check "Back to Oracle: so standby-clear still refuses" clear_refused_never_copied
 check "Back to Oracle: restore-from-standby loads the standby's data" stack exec -T jobs restore-from-standby --for-real
+check "Back to Oracle: the standby is marked as copied" test "$(ssql 'select copied_at is not null from standby_meta.sync')" = t
 deploy "$NEW"
 check "Back to Oracle: Update the stack brings the app back healthy" wait_healthy
 check "Back to Oracle: the change made on the standby is in the stack's database" \

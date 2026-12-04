@@ -23,10 +23,12 @@ until psql "$DATABASE_URL" -tAc 'select 1' >/dev/null 2>&1; do
 done
 
 # With seconds: two deploys in the same minute (an update, then a quick rollback) keep both copies.
-copy="/backups/pre-deploy_$(colombo_stamp)$(date +%S).dump"
+copy="/backups/pre-deploy_$(colombo_stamp).dump"
 log "1/3 Safety copy of the database: $copy"
-pg_dump --format=custom --no-owner --no-acl --file="$copy" "$DATABASE_URL" \
-  || fail "The safety copy could not be made, so the database was not updated."
+# Written under a temporary name first, so a copy cut short never looks like a usable safety copy.
+pg_dump --format=custom --no-owner --no-acl --file="$copy.partial" "$DATABASE_URL" \
+  || { rm -f "$copy.partial"; fail "The safety copy could not be made, so the database was not updated."; }
+mv "$copy.partial" "$copy"
 # Keep the newest 5 safety copies.
 ls -1t /backups/pre-deploy_*.dump 2>/dev/null | tail -n +6 | while read -r old; do rm -f "$old"; done
 
