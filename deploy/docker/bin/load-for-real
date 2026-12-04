@@ -12,7 +12,7 @@ need_env DATABASE_URL
 
 dbname="$(printf '%s' "$DATABASE_URL" | sed -E 's#^.*/([^/?]+)(\?.*)?$#\1#')"
 admin="$(printf '%s' "$DATABASE_URL" | sed -E 's#/[^/?]*(\?.*)?$#/postgres\1#')"
-kept="${dbname}_before_restore_$(colombo_stamp | tr -d '-')$(date +%S)"
+kept="${dbname}_before_restore_$(colombo_stamp | tr -d '-')"
 
 log "Keeping today's database as $kept"
 psql "$admin" -X -q -v ON_ERROR_STOP=1 \

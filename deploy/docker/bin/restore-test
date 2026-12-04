@@ -11,10 +11,14 @@ need_env DATABASE_URL BACKUP_PASSPHRASE
 use_r2
 
 work="$(mktemp -d)"
-scratch="restore_test_$(colombo_stamp | tr -d '-')"
+# Seconds and the process number: two practices at once never share (or delete) each other's database.
+scratch="restore_test_$(colombo_stamp | tr -d '-')_$$"
 target="$(printf '%s' "$DATABASE_URL" | sed -E "s#/[^/?]*(\?.*)?\$#/$scratch\1#")"
+created=""
 cleanup() {
-  psql "$DATABASE_URL" -X -q -c "drop database if exists \"$scratch\"" >/dev/null 2>&1 || true
+  if [ -n "$created" ]; then
+    psql "$DATABASE_URL" -X -q -c "drop database if exists \"$scratch\"" >/dev/null 2>&1 || true
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -24,6 +28,7 @@ log "Restore practice with $(basename "$file")"
 
 psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -c "create database \"$scratch\"" \
   || fail "Could not make the throw-away database."
+created="yes"
 /usr/local/bin/restore.sh "$file" "$target" || fail "The backup could not be loaded (see the lines above)."
 
 log "In the backup:     $(show_counts "$target")"

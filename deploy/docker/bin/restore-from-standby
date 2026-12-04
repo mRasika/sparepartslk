@@ -10,7 +10,7 @@ set -eu
 [ "${1:-}" = "--for-real" ] || fail "Usage: restore-from-standby --for-real   (see the guide, \"Back to Oracle\")"
 need_env DATABASE_URL STANDBY_DATABASE_URL
 
-if curl -fs --max-time 5 http://app:3000/api/health >/dev/null 2>&1; then
+if app_is_running; then
   fail "The app is still running. Stop the app container in Portainer first, then run this again."
 fi
 
@@ -19,18 +19,23 @@ trap 'rm -rf "$work"' EXIT
 
 log "Copying the standby's data..."
 log "Standby: $(show_counts "$STANDBY_DATABASE_URL")"
-# Note when the copy was taken: standby-clear refuses if anything is written to the standby after
-# this (those changes would not be on this server).
-psql "$STANDBY_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+# The time the copy starts, by the standby's own clock. It is recorded as copied_at only once the data
+# is safely loaded here (below): a failed run must never let standby-clear wipe the standby.
+# standby-clear refuses if anything was written to the standby after this time.
+taken="$(psql "$STANDBY_DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 \
   -c "alter table standby_meta.sync add column if not exists copied_at timestamptz" \
   -c "alter table standby_meta.sync add column if not exists last_write_at timestamptz" \
-  -c "update standby_meta.sync set copied_at = now()" \
+  -c "select now()")" \
   || fail "Could not read the standby's bookkeeping (is STANDBY_DATABASE_URL really the standby?). Nothing was changed."
 pg_dump --format=custom --no-owner --no-acl --schema=public --schema=drizzle \
   --file="$work/standby.dump" "$STANDBY_DATABASE_URL" \
   || fail "The standby could not be copied (check STANDBY_DATABASE_URL). Nothing was changed."
 
 /usr/local/bin/load-for-real "$work/standby.dump" ' TRIGGER public [^ ]+ standby_used_'
+
+echo "update standby_meta.sync set copied_at = :'taken'::timestamptz;" \
+  | psql "$STANDBY_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -v taken="$taken" \
+  || fail "The standby's data IS now this server's database, but the standby could not be marked as copied, so standby-clear will refuse. Stop the app and run restore-from-standby --for-real again."
 
 log "Then: Update the stack, check the app, run standby-clear --yes, and set STANDBY_SYNC=on (Update"
 log "the stack). standby-clear refuses if anything was written to the standby after this copy."

@@ -21,9 +21,18 @@ need_env() {
   done
 }
 
-# Sri Lanka date and time for file names: 2026-11-22_0230
+# Sri Lanka date and time, with seconds, for file names: 2026-11-22_023005. One "date" call, so the
+# minute and the seconds always belong together (names then sort in the order they were made).
 colombo_stamp() {
-  TZ=Asia/Colombo date '+%Y-%m-%d_%H%M'
+  TZ=Asia/Colombo date '+%Y-%m-%d_%H%M%S'
+}
+
+# True while the app container is running. Docker's network only knows the name "app" while that
+# container runs, so this holds even when the app is slow, starting or not answering; the health
+# check is a second way to see it.
+app_is_running() {
+  getent hosts app >/dev/null 2>&1 && return 0
+  curl -fs --max-time 5 http://app:3000/api/health >/dev/null 2>&1
 }
 
 # Where the shared SQL lives in the image.
@@ -42,14 +51,25 @@ use_r2() {
   export RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
 }
 
+# Prints the name of the newest daily backup in R2, or nothing when there is none yet. Stops when R2
+# can't be listed: wrong keys or no internet must never read as "there are no backups".
+newest_daily() {
+  _listing="$(rclone lsf --files-only "r2:$R2_BUCKET/daily/")" || {
+    _code=$?
+    # rclone's 3 = directory not found: nothing has been saved in daily/ yet.
+    [ "$_code" -eq 3 ] || fail "Could not list the backups in R2 (check the R2 settings and the internet)."
+    _listing=""
+  }
+  printf '%s\n' "$_listing" | grep '\.dump\.gpg$' | LC_ALL=C sort | tail -n 1
+}
+
 # Downloads a backup from R2 into folder $2: the file named in $1 (e.g. daily/x.dump.gpg), or the
 # newest daily one when $1 is empty. Prints the local path.
 fetch_backup() {
   _wanted="$1"
   _into="$2"
   if [ -z "$_wanted" ]; then
-    _newest="$(rclone lsf --files-only "r2:$R2_BUCKET/daily/" | grep '\.dump\.gpg$' | sort | tail -n 1)" \
-      || fail "Could not list the backups in R2 (check the R2 settings)."
+    _newest="$(newest_daily)" || exit 1
     [ -n "$_newest" ] || fail "There are no backups in R2 daily/ yet. Run backup-now first."
     _wanted="daily/$_newest"
   fi

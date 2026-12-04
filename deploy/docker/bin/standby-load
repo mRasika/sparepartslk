@@ -22,13 +22,18 @@ pg_restore --list "$dump" >"$work/all" 2>"$work/err" || {
 }
 grep -vE ' SCHEMA - public | COMMENT - SCHEMA (- )?public | EXTENSION ' "$work/all" >"$work/list"
 
+# The backup's "public" tables (lines like "215; 1259 16390 TABLE public customers owner"). Any other
+# table on the standby (one a later release dropped or renamed) is dropped by standby-before.sql, so
+# the standby holds exactly the backup's tables.
+keep_tables="$(awk '$4 == "TABLE" && $5 == "public" { print $6 }' "$work/all" | paste -sd, -)"
+
 {
   cat "$LIB/standby-before.sql"
   pg_restore --clean --if-exists --no-owner --no-acl --use-list "$work/list" -f - "$dump" \
     || echo "select 1/0 as backup_file_damaged;"
   cat "$LIB/standby-after.sql"
 } | psql "$STANDBY_DATABASE_URL" -X -q --single-transaction -v ON_ERROR_STOP=1 \
-  -v app_version="${APP_VERSION:-unknown}" -v company="$COMPANY_SLUG" >"$work/out" 2>"$work/err" && {
+  -v app_version="${APP_VERSION:-unknown}" -v company="$COMPANY_SLUG" -v keep_tables="$keep_tables" >"$work/out" 2>"$work/err" && {
   log "Standby loaded (version ${APP_VERSION:-unknown})."
   exit 0
 }

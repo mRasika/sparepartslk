@@ -2,28 +2,41 @@
 # Clears the "standby has been used" mark, so the next backup may overwrite the Neon standby again.
 # ONLY after the standby's data is safe: the shop is back on this server and restore-from-standby
 # has brought the data back — or after a fire drill (nothing real was done on the standby).
-# Refuses when the standby was written to AFTER restore-from-standby copied it: those changes are not
-# on this server, and the next backup would wipe them.
-# Usage: standby-clear --yes [--force]
+# Refuses when the standby was used but its data was never copied to this server (restore-from-standby
+# hasn't run, or failed), and when it was written to AFTER restore-from-standby copied it: either way
+# those changes are not on this server, and the next backup would wipe them.
+# Usage: standby-clear --yes [--drill | --force]
+#   --drill  the standby was only used for a fire drill or a test sign-in: nothing real was done on it
+#   --force  you are sure the changes on the standby that aren't on this server are not needed
 set -eu
 . /usr/local/bin/common.sh
 
 [ "${1:-}" = "--yes" ] || fail "Usage: standby-clear --yes   (only once the standby's data is safe — see the guide)"
-force="${2:-}"
+option="${2:-}"
+case "$option" in
+  "" | --drill | --force) ;;
+  *) fail "Usage: standby-clear --yes [--drill | --force]   ($option is not one of them)" ;;
+esac
 need_env STANDBY_DATABASE_URL
 
 state="$(psql "$STANDBY_DATABASE_URL" -X -A -t -F '|' -v ON_ERROR_STOP=1 -c "
   select coalesce(to_char(used_at at time zone 'Asia/Colombo', 'YYYY-MM-DD HH24:MI'), 'not used'),
          coalesce(to_char(copied_at at time zone 'Asia/Colombo', 'YYYY-MM-DD HH24:MI'), ''),
          coalesce(to_char(last_write_at at time zone 'Asia/Colombo', 'YYYY-MM-DD HH24:MI:SS'), ''),
-         (copied_at is not null and last_write_at > copied_at)
+         (copied_at is not null and last_write_at > copied_at),
+         (used_at is not null and copied_at is null)
   from standby_meta.sync")" || fail "Could not read the standby's state (has it ever been loaded?)."
 was="$(printf '%s' "$state" | cut -d'|' -f1)"
 copied="$(printf '%s' "$state" | cut -d'|' -f2)"
 last="$(printf '%s' "$state" | cut -d'|' -f3)"
 late="$(printf '%s' "$state" | cut -d'|' -f4)"
+never_copied="$(printf '%s' "$state" | cut -d'|' -f5)"
 
-if [ "$late" = "t" ] && [ "$force" != "--force" ]; then
+if [ "$never_copied" = "t" ] && [ -z "$option" ]; then
+  fail "The standby was used (since $was; last change $last), but its data was never copied to this server: restore-from-standby --for-real has not run, or it failed. If the shop worked on the standby, those sales are NOT on this server and the next backup would wipe them: stop the app, run restore-from-standby --for-real, Update the stack, then standby-clear --yes. If it was only a fire drill or a test sign-in: standby-clear --yes --drill"
+fi
+
+if [ "$late" = "t" ] && [ "$option" != "--force" ]; then
   fail "The standby was written to after restore-from-standby copied it ($copied; last change $last). Those changes are NOT on this server, and the next backup would wipe them. Take the Vercel copy offline (DNS back to this server), run restore-from-standby --for-real again, then standby-clear --yes. Only if you are sure those changes are not needed: standby-clear --yes --force"
 fi
 
