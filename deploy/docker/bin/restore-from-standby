@@ -1,0 +1,41 @@
+#!/bin/sh
+# Back to this server after the shop worked on the Neon standby (the guide, "Back to Oracle"):
+# copies the standby's data and makes it this stack's REAL database. Safe like "restore": refuses
+# while the app runs, keeps today's database aside and puts it back if loading fails. The standby's
+# guard triggers are left out.
+# Usage: restore-from-standby --for-real
+set -eu
+. /usr/local/bin/common.sh
+
+[ "${1:-}" = "--for-real" ] || fail "Usage: restore-from-standby --for-real   (see the guide, \"Back to Oracle\")"
+need_env DATABASE_URL STANDBY_DATABASE_URL
+
+if app_is_running; then
+  fail "The app is still running. Stop the app container in Portainer first, then run this again."
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+log "Copying the standby's data..."
+log "Standby: $(show_counts "$STANDBY_DATABASE_URL")"
+# The time the copy starts, by the standby's own clock. It is recorded as copied_at only once the data
+# is safely loaded here (below): a failed run must never let standby-clear wipe the standby.
+# standby-clear refuses if anything was written to the standby after this time.
+taken="$(psql "$STANDBY_DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 \
+  -c "alter table standby_meta.sync add column if not exists copied_at timestamptz" \
+  -c "alter table standby_meta.sync add column if not exists last_write_at timestamptz" \
+  -c "select now()")" \
+  || fail "Could not read the standby's bookkeeping (is STANDBY_DATABASE_URL really the standby?). Nothing was changed."
+pg_dump --format=custom --no-owner --no-acl --schema=public --schema=drizzle \
+  --file="$work/standby.dump" "$STANDBY_DATABASE_URL" \
+  || fail "The standby could not be copied (check STANDBY_DATABASE_URL). Nothing was changed."
+
+/usr/local/bin/load-for-real "$work/standby.dump" ' TRIGGER public [^ ]+ standby_used_'
+
+echo "update standby_meta.sync set copied_at = :'taken'::timestamptz;" \
+  | psql "$STANDBY_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -v taken="$taken" \
+  || fail "The standby's data IS now this server's database, but the standby could not be marked as copied, so standby-clear will refuse. Stop the app and run restore-from-standby --for-real again."
+
+log "Then: Update the stack, check the app, run standby-clear --yes, and set STANDBY_SYNC=on (Update"
+log "the stack). standby-clear refuses if anything was written to the standby after this copy."
