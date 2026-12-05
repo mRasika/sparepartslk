@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { cache } from "react";
-import { auth, sessionTooOld } from "@/server/better-auth";
+import { auth } from "@/server/better-auth";
 import { db } from "@/server/db/client";
-import { profiles, session } from "@/server/db/schema";
+import { profiles } from "@/server/db/schema";
 import { Forbidden } from "@/server/errors";
 
 export type Role = "admin" | "staff";
@@ -32,9 +32,8 @@ export async function loadActiveUser(userId: string): Promise<SignedInUser | nul
  * The signed-in, active login for these request headers, even one that must still change its
  * password (only the Change password page and the app layout want that). Every call reads the
  * session row (the cookie cache is skipped), so signing out, Set password and turning a login off
- * take effect on the next request. A session past its maximum lifetime is ended here. It never
- * renews the session: a page render can't set the cookie, so the renewal is left to the proxy
- * (src/proxy.ts), which passes the new cookie on.
+ * take effect on the next request. It never renews the session: a page render can't set the
+ * cookie, so the daily renewal is left to the proxy (src/proxy.ts), which passes the new cookie on.
  */
 export async function signedInUserFrom(headers: Headers): Promise<SignedInUser | null> {
   const found = await auth.api.getSession({ headers, query: { disableCookieCache: true, disableRefresh: true } }).catch((e) => {
@@ -42,10 +41,6 @@ export async function signedInUserFrom(headers: Headers): Promise<SignedInUser |
     return null;
   });
   if (!found) return null;
-  if (sessionTooOld(found.session.createdAt)) {
-    await db.delete(session).where(eq(session.id, found.session.id));
-    return null;
-  }
   return loadActiveUser(found.user.id);
 }
 

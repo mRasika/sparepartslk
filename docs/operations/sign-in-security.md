@@ -25,11 +25,14 @@ How passwords, sessions and wrong tries work, and why. These follow OWASP ASVS 5
 
 | Rule | Why (ASVS) |
 |---|---|
-| A session ends after **12 hours without use** | A computer left signed in overnight is signed out (7.3.1) |
-| And always **16 hours after signing in**, however busy | Every device signs in once a day, but never in the middle of a working day (7.3.2) |
+| A session lasts **30 days**, and each day it is used pushes the end out again | The owner's decision (5 December 2026): counter computers stay signed in. See below (7.3.1, 7.3.2) |
 | Signing out, a password change, Set password and turning a login off end the session on the next click | Only the person who signed in can keep using it (7.4.1, 7.4.3) |
 
-To change these times, edit `SESSION_IDLE_SECONDS` and `SESSION_MAX_SECONDS` in `src/server/better-auth.ts`.
+**Accepted deviation (ASVS 7.3.1, 7.3.2).** ASVS asks for a time-out after inactivity and a fixed
+maximum lifetime. The owner chose to keep 30-day sessions with no fixed maximum, so staff at the shop's
+own computers don't have to sign in again. What limits the risk: Sign out, a password change, Set
+password and turning a login off all end sessions at once; a session unused for 30 days ends.
+To change it, edit `session.expiresIn` / `updateAge` in `src/server/better-auth.ts`.
 
 ## Wrong passwords at sign-in
 

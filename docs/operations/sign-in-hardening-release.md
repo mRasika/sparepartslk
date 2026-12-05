@@ -1,4 +1,4 @@
-# Release: sign-in hardening (ASVS items 3, 4, 5, 6 and 12)
+# Release: sign-in hardening (ASVS items 3, 4, 6 and 12)
 
 The rules themselves are in [sign-in-security.md](sign-in-security.md).
 
@@ -26,8 +26,7 @@ It only adds a column with a default, so the code running now is not affected.
 3. **Check after the deploy:**
    - [ ] sign in as usual (existing logins aren't asked to change their password);
    - [ ] the key button next to Sign out opens **Change password**;
-   - [ ] everyone is signed out once, on their first click after 16 hours (sessions made before this
-         release started more than 16 hours ago are ended at once).
+   - [ ] nobody is signed out by the release (sessions still last 30 days).
 
 Docker companies get it with the next image release (`v1.0.2`); their `migrate` step applies 0014.
 

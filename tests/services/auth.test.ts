@@ -109,26 +109,8 @@ describe("sessionUserFrom", () => {
   });
 });
 
-describe("session limits and the must-change flag", () => {
+describe("the must-change flag", () => {
   beforeEach(resetDb);
-
-  it("ends a session 16 hours after sign-in, even one in use a minute ago", async () => {
-    const { id, email } = await login();
-    const headers = await signedInHeaders(email, PASSWORD);
-    await db
-      .update(session)
-      .set({ createdAt: new Date(Date.now() - 16 * 3_600_000 - 1000), updatedAt: new Date(Date.now() - 60_000) })
-      .where(eq(session.userId, id));
-    await expect(sessionUserFrom(headers)).resolves.toBeNull();
-    expect(await db.select().from(session).where(eq(session.userId, id))).toHaveLength(0);
-  });
-
-  it("keeps a session that is 15 hours old", async () => {
-    const { id, email } = await login();
-    const headers = await signedInHeaders(email, PASSWORD);
-    await db.update(session).set({ createdAt: new Date(Date.now() - 15 * 3_600_000) }).where(eq(session.userId, id));
-    await expect(sessionUserFrom(headers)).resolves.toMatchObject({ id });
-  });
 
   it("a login that must change its password is signed in, but counts as signed out everywhere else", async () => {
     const { id, email } = await login();

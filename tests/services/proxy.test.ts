@@ -9,15 +9,15 @@ import { config, proxy } from "@/proxy";
 import { resetDb } from "../helpers/db";
 import { signedInHeaders } from "../helpers/sessions";
 
-const HOUR = 3_600_000;
+const DAY = 86_400_000;
 const PASSWORD = "counter-pass-1";
 
-/** A session last renewed 2 hours ago (renewals are hourly), so the next lookup must push its end out. */
+/** A session last renewed 2 days ago, so the next renewing lookup must push its expiry out. */
 async function staleSession() {
   const { id } = await createLogin({ email: "staff@shop.lk", name: "Staff", password: PASSWORD, role: "staff" });
   const headers = await signedInHeaders("staff@shop.lk", PASSWORD);
-  const old = new Date(Date.now() - 2 * HOUR);
-  const expires = new Date(Date.now() + 10 * HOUR);
+  const old = new Date(Date.now() - 2 * DAY);
+  const expires = new Date(Date.now() + 28 * DAY);
   await db.update(session).set({ updatedAt: old, expiresAt: expires }).where(eq(session.userId, id));
   // Keep only the session token: a stale cookie cache would answer without reading the row.
   const cookie = headers.get("cookie")!.split("; ").filter((c) => c.includes("session_token")).join("; ");
@@ -38,22 +38,12 @@ describe("proxy", () => {
     expect(res.headers.get("location")).toBe("http://localhost/login");
   });
 
-  it("renews a session last renewed 2 hours ago, to 12 hours from now, and passes the new cookie on", async () => {
+  it("renews a day-old session and passes the new cookie on", async () => {
     const { id, headers, expires } = await staleSession();
     const res = await proxy(new NextRequest("http://localhost/dashboard", { headers }));
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie().some((c) => c.includes("session_token="))).toBe(true);
-    const renewed = (await expiresAt(id)).getTime();
-    expect(renewed).toBeGreaterThan(expires.getTime() + HOUR);
-    expect(renewed).toBeLessThanOrEqual(Date.now() + 12 * HOUR);
-  });
-
-  it("sends a session signed in 16 hours ago to /login, however recently it was used", async () => {
-    const { id, headers } = await staleSession();
-    await db.update(session).set({ createdAt: new Date(Date.now() - 16 * HOUR - 60_000), updatedAt: new Date() }).where(eq(session.userId, id));
-    const res = await proxy(new NextRequest("http://localhost/dashboard", { headers }));
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toBe("http://localhost/login");
+    expect((await expiresAt(id)).getTime()).toBeGreaterThan(expires.getTime() + DAY);
   });
 
   it("matches app pages but not static files", () => {
