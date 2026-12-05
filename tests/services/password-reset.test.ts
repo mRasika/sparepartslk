@@ -210,8 +210,8 @@ describe("password reset by email", () => {
       const f = fakes();
       await askCode(user.email, f.deps);
       const code = f.codeIn(f.sent[0]);
-      const in16min = new Date(Date.now() + 16 * 60_000);
-      await expect(tryCode(user.email, code, f.deps, { now: in16min })).resolves.toEqual({ ok: false, message: CODE_FAILED });
+      const in11min = new Date(Date.now() + 11 * 60_000); // codes last 10 minutes (ASVS 5.0 6.4.2)
+      await expect(tryCode(user.email, code, f.deps, { now: in11min })).resolves.toEqual({ ok: false, message: CODE_FAILED });
 
       await askCode(user.email, f.deps);
       await db.update(profiles).set({ isActive: false }).where(eq(profiles.userId, user.id));

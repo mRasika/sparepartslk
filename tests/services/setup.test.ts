@@ -8,7 +8,7 @@ import { makeUser } from "../helpers/factories";
 
 const KEY = "k".repeat(24);
 const LOCKED = "Setup is locked. Put a SETUP_KEY of at least 24 characters in the stack settings, then reload this page.";
-const PASSWORD = "owner-pass-123";
+const PASSWORD = "blue-ledger-pass-9";
 
 let ipCounter = 0;
 const freshIp = () => `10.7.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`;

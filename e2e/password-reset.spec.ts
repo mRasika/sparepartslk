@@ -45,7 +45,7 @@ test("a ticked login resets a forgotten password by email, and old sessions are 
   await expect(page.getByRole("status")).toContainText("If this email can get codes, we sent a 6-digit code");
   const code = await latestCode(who.email, asked);
 
-  const newPassword = "e2e-reset-new-pass";
+  const newPassword = "e2e-fresh-lamp-pass-2"; // not "reset": that's the email's name
   await page.getByLabel("6-digit code").fill(code === "000000" ? "111111" : "000000");
   await page.getByLabel("New password", { exact: true }).fill(newPassword);
   await page.getByLabel("New password again").fill(newPassword);

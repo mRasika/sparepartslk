@@ -4,7 +4,7 @@ import { db } from "@/server/db/client";
 import { account, profiles } from "@/server/db/schema";
 import { sessionUserFrom } from "@/server/auth";
 import { Forbidden, InvalidState } from "@/server/errors";
-import { createUser, setUserActive, setUserRole } from "@/server/services/users";
+import { createUser, setUserActive, setUserPassword, setUserRole } from "@/server/services/users";
 import { signIn } from "@/server/services/sign-in";
 import { resetDb } from "../helpers/db";
 import { LOGIN_PASSWORD, makeLogin, makeUser } from "../helpers/factories";
@@ -79,5 +79,32 @@ describe("users", () => {
     await setUserActive(admin, staff.id, false);
     const [p] = await db.select().from(profiles).where(eq(profiles.userId, staff.id));
     expect(p.isActive).toBe(false);
+  });
+
+  it("a login the admin made, or gave a password to, must choose its own; an admin's own doesn't", async () => {
+    const admin = await makeLogin("admin");
+    const flag = async (id: string) => (await db.select().from(profiles).where(eq(profiles.userId, id)))[0].mustChangePassword;
+    const { id } = await createUser(admin, { email: "new@example.lk", fullName: "Kasun", role: "staff", password: "counter-2026" });
+    expect(await flag(id)).toBe(true);
+
+    const staff = await makeLogin("staff");
+    expect(await flag(staff.id)).toBe(false);
+    await setUserPassword(admin, staff.id, "blue-ledger-pass-9");
+    expect(await flag(staff.id)).toBe(true);
+
+    await setUserPassword(admin, admin.id, "blue-ledger-pass-9");
+    expect(await flag(admin.id)).toBe(false);
+  });
+
+  it("refuses a common password, or one with the person's name, when the admin chooses it", async () => {
+    const admin = await makeLogin("admin");
+    await expect(
+      createUser(admin, { email: "kasun@example.lk", fullName: "Kasun Perera", role: "staff", password: "password1" }),
+    ).rejects.toMatchObject({ code: "Validation", field: "password" });
+    await expect(
+      createUser(admin, { email: "kasun@example.lk", fullName: "Kasun Perera", role: "staff", password: "kasun-2026-x" }),
+    ).rejects.toMatchObject({ code: "Validation", field: "password" });
+    const staff = await makeLogin("staff", { fullName: "Nimal Silva" });
+    await expect(setUserPassword(admin, staff.id, "nimal-2026-x")).rejects.toMatchObject({ code: "Validation", field: "password" });
   });
 });

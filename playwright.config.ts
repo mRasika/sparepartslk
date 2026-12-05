@@ -32,6 +32,8 @@ export default defineConfig({
       env: {
         FEATURE_SALES_TARGET: "1",
         EMAIL_OUTBOX_DIR: ".e2e-outbox",
+        // No calls to the online data-leak check from tests.
+        PASSWORD_BREACH_CHECK: "off",
         DATABASE_URL: process.env.TEST_DATABASE_URL!,
       },
     }),

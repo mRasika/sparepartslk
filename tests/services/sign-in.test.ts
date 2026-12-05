@@ -4,7 +4,7 @@ import { createLogin } from "@/server/auth-admin";
 import { db } from "@/server/db/client";
 import { profiles, rateLimits, session } from "@/server/db/schema";
 import { giveBack, takeLimit, HOUR } from "@/server/rate-limit";
-import { signIn } from "@/server/services/sign-in";
+import { LOGIN_TRIES_PER_EMAIL_DAY, signIn } from "@/server/services/sign-in";
 import { resetDb } from "../helpers/db";
 
 const PASSWORD = "counter-pass-1";
@@ -24,19 +24,28 @@ async function count(key: string) {
   return row?.count;
 }
 
-const attempt = (email: string, password: string, ip: string) => signIn({ email, password, ip, headers: new Headers() });
+const attempt = (email: string, password: string, ip: string, knownDevice?: string) =>
+  signIn({ email, password, ip, headers: new Headers(), knownDevice });
+
+/** As if 100 wrong tries for this email had already come from all over in the last day. */
+async function dailyLimitUsedUp(email: string) {
+  const row = { key: `login-email-day/${email}`, count: LOGIN_TRIES_PER_EMAIL_DAY, windowStart: new Date() };
+  await db.insert(rateLimits).values(row).onConflictDoUpdate({ target: rateLimits.key, set: row });
+}
 
 describe("signIn", () => {
   beforeEach(resetDb);
 
-  it("signs in with the right password and hands both limit counts back", async () => {
+  it("signs in with the right password, hands every limit count back and remembers the device", async () => {
     await login();
     const ip = freshIp();
     const result = await attempt("admin@shop.lk", PASSWORD, ip);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.headers.getSetCookie().join(";")).toContain("better-auth.session_token=");
-    expect(await count("login-email/admin@shop.lk")).toBe(0);
+    expect(result.knownDevice).toMatch(/^[\w-]{22}$/);
+    expect(await count(`login-email-ip/admin@shop.lk/${ip}`)).toBe(0);
+    expect(await count("login-email-day/admin@shop.lk")).toBe(0);
     expect(await count(`login-ip/${ip}`)).toBe(0);
   });
 
@@ -63,12 +72,35 @@ describe("signIn", () => {
     expect(await db.select().from(session).where(eq(session.userId, id))).toHaveLength(0);
   });
 
-  it("after 10 wrong tries for one email, refuses even the right password typed differently", async () => {
+  it("after 10 wrong tries for one email from one device, holds up only that device", async () => {
     await login();
+    const ip = freshIp();
     for (let i = 0; i < 10; i++) {
-      await expect(attempt("admin@shop.lk", "wrong-pass-1", freshIp())).resolves.toMatchObject({ error: INCORRECT });
+      await expect(attempt("admin@shop.lk", "wrong-pass-1", ip)).resolves.toMatchObject({ error: INCORRECT });
     }
-    await expect(attempt(" ADMIN@shop.lk", PASSWORD, freshIp())).resolves.toEqual({ ok: false, error: TOO_MANY });
+    await expect(attempt(" ADMIN@shop.lk", PASSWORD, ip)).resolves.toEqual({ ok: false, error: TOO_MANY });
+    // Someone guessing from elsewhere can't lock the owner out: the shop's own device still signs in.
+    await expect(attempt("admin@shop.lk", PASSWORD, freshIp())).resolves.toMatchObject({ ok: true });
+  });
+
+  it("after 100 wrong tries for one email in a day, holds up new devices but not one that signed in before", async () => {
+    await login();
+    const first = await attempt("admin@shop.lk", PASSWORD, freshIp());
+    if (!first.ok) throw new Error("first sign-in failed");
+    await dailyLimitUsedUp("admin@shop.lk");
+
+    await expect(attempt("admin@shop.lk", PASSWORD, freshIp())).resolves.toEqual({ ok: false, error: TOO_MANY });
+    await expect(attempt("admin@shop.lk", PASSWORD, freshIp(), first.knownDevice)).resolves.toMatchObject({ ok: true });
+  });
+
+  it("a device remembered for one login doesn't count for another", async () => {
+    await login("admin@shop.lk");
+    await login("other@shop.lk");
+    const first = await attempt("admin@shop.lk", PASSWORD, freshIp());
+    if (!first.ok) throw new Error("first sign-in failed");
+    await dailyLimitUsedUp("other@shop.lk");
+    await expect(attempt("other@shop.lk", PASSWORD, freshIp(), first.knownDevice)).resolves.toEqual({ ok: false, error: TOO_MANY });
+    await expect(attempt("other@shop.lk", PASSWORD, freshIp(), "made-up-cookie-value-xx")).resolves.toEqual({ ok: false, error: TOO_MANY });
   });
 
   it("after 30 wrong tries from one device, refuses the 31st", async () => {

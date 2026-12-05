@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NEW_PASSWORD_HINT } from "@/lib/password";
 import {
   requestCodeAction,
   resetPasswordAction,
@@ -103,7 +104,7 @@ export function ForgotPasswordForm({ sentAnswer }: { sentAnswer: string }) {
             required
           />
           <p id="newPassword-hint" className={fieldError("newPassword") ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
-            {fieldError("newPassword") ?? "At least 8 characters."}
+            {fieldError("newPassword") ?? NEW_PASSWORD_HINT}
           </p>
         </div>
         <div className="flex flex-col gap-1.5">

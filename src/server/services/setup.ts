@@ -6,6 +6,7 @@ import { normaliseEmail } from "@/lib/reset-code";
 import { createLogin } from "@/server/auth-admin";
 import { insertBaseData } from "@/server/db/base-data";
 import { db, type Executor } from "@/server/db/client";
+import { passwordProblem } from "@/server/password-policy";
 import { profiles, settings } from "@/server/db/schema";
 import { HOUR, takeLimit } from "@/server/rate-limit";
 
@@ -75,6 +76,8 @@ export async function setupCompany(
   if (!sameKey(data.setupKey, deps.setupKey!)) {
     return { ok: false, field: "setupKey", message: "The setup key is wrong." };
   }
+  const problem = await passwordProblem(data.password, { email: data.email, name: data.ownerName, businessName: data.businessName });
+  if (problem) return { ok: false, field: "password", message: problem };
 
   const email = normaliseEmail(data.email);
   const userId = await db.transaction(async (tx) => {

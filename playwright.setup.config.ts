@@ -25,7 +25,7 @@ export default defineConfig({
     command: buildAndStart({
       distDir: ".next-e2e-setup",
       port: PORT,
-      env: { SETUP_KEY: E2E_SETUP_KEY, DATABASE_URL: setupDatabaseUrl() },
+      env: { SETUP_KEY: E2E_SETUP_KEY, DATABASE_URL: setupDatabaseUrl(), PASSWORD_BREACH_CHECK: "off" },
     }),
     url: `http://localhost:${PORT}/api/health`,
     reuseExistingServer: false,

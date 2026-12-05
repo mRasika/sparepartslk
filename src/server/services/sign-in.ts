@@ -3,29 +3,45 @@ import { normaliseEmail } from "@/lib/reset-code";
 import { loadActiveUser } from "@/server/auth";
 import { endSessions } from "@/server/auth-admin";
 import { auth } from "@/server/better-auth";
-import { giveBack, HOUR, takeLimit } from "@/server/rate-limit";
+import { isKnownDevice, rememberDevice } from "@/server/known-device";
+import { DAY, giveBack, HOUR, takeLimit } from "@/server/rate-limit";
 
-export const LOGIN_TRIES_PER_EMAIL = 10;
+/** Wrong tries for one email from one device, per hour. Only that device is held up. */
+export const LOGIN_TRIES_PER_EMAIL_DEVICE = 10;
+/** Wrong tries for one email from devices that never signed in to it, per day (spread-out guessing). */
+export const LOGIN_TRIES_PER_EMAIL_DAY = 100;
+/** Wrong tries from one device for any emails, per hour. */
 export const LOGIN_TRIES_PER_DEVICE = 30;
 
 const INCORRECT = "Email or password is incorrect";
+const TOO_MANY = "Too many tries. Wait a while and try again.";
 
-export type SignInResult = { ok: true; headers: Headers } | { ok: false; error: string };
+export type SignInResult = { ok: true; headers: Headers; knownDevice: string } | { ok: false; error: string };
 
 /**
- * Checks the password and starts a session (Better Auth sets the cookie). Each try is counted per
- * email and per device first, and a success hands both counts back, so only failed tries use up the
- * limit and tries arriving at the same moment are all counted.
+ * Checks the password and starts a session (Better Auth sets the cookie). Each try is counted
+ * first, and a success hands the counts back, so only failed tries use up a limit and tries
+ * arriving at the same moment are all counted. Nobody can lock a login out from another device:
+ * the per-email hourly limit is per device, and the per-email daily limit is skipped by a browser
+ * that has signed in to this login before (`knownDevice`, the known-device cookie). On success the
+ * cookie's new value comes back for the caller to set.
  */
-export async function signIn(input: { email: string; password: string; ip: string; headers: Headers }): Promise<SignInResult> {
+export async function signIn(input: {
+  email: string;
+  password: string;
+  ip: string;
+  headers: Headers;
+  knownDevice?: string;
+}): Promise<SignInResult> {
   const email = normaliseEmail(input.email);
-  const emailKey = `login-email/${email}`;
-  const ipKey = `login-ip/${input.ip}`;
-  const [emailOk, ipOk] = await Promise.all([
-    takeLimit(emailKey, LOGIN_TRIES_PER_EMAIL, HOUR),
-    takeLimit(ipKey, LOGIN_TRIES_PER_DEVICE, HOUR),
-  ]);
-  if (!emailOk || !ipOk) return { ok: false, error: "Too many tries. Wait a while and try again." };
+  const known = isKnownDevice(input.knownDevice, email);
+  const keys: [key: string, max: number, windowMs: number][] = [
+    [`login-email-ip/${email}/${input.ip}`, LOGIN_TRIES_PER_EMAIL_DEVICE, HOUR],
+    [`login-ip/${input.ip}`, LOGIN_TRIES_PER_DEVICE, HOUR],
+    ...(known ? [] : [[`login-email-day/${email}`, LOGIN_TRIES_PER_EMAIL_DAY, DAY] as [string, number, number]]),
+  ];
+  const allowed = await Promise.all(keys.map(([key, max, windowMs]) => takeLimit(key, max, windowMs)));
+  if (allowed.includes(false)) return { ok: false, error: TOO_MANY };
 
   let result: { headers: Headers; response: { user: { id: string } } };
   try {
@@ -46,6 +62,6 @@ export async function signIn(input: { email: string; password: string; ip: strin
     return { ok: false, error: "This account is turned off. Ask the owner to turn it back on." };
   }
 
-  await Promise.all([giveBack(emailKey), giveBack(ipKey)]);
-  return { ok: true, headers: result.headers };
+  await Promise.all(keys.map(([key]) => giveBack(key)));
+  return { ok: true, headers: result.headers, knownDevice: rememberDevice(input.knownDevice, email) };
 }

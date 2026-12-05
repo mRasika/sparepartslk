@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NEW_PASSWORD_HINT } from "@/lib/password";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
   Table,
@@ -233,7 +234,9 @@ function AddUserDialog({
               value={values.password}
               onChange={(e) => setValues((v) => ({ ...v, password: e.target.value }))}
             />
-            <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+            <p className="text-xs text-muted-foreground">
+              {NEW_PASSWORD_HINT} They choose their own password when they first sign in.
+            </p>
           </div>
           <div className="grid gap-1">
             <label className="flex items-center gap-2 text-sm">
@@ -307,7 +310,7 @@ function SetPasswordDialog({
             <DialogDescription>
               {self
                 ? "You'll be signed out on every device, then sign in with the new password."
-                : "They're signed out on every device. Give them the new password so they can sign in."}
+                : "They're signed out on every device. Give them the new password; they choose their own when they sign in."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-1.5">
@@ -322,7 +325,7 @@ function SetPasswordDialog({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+            <p className="text-xs text-muted-foreground">{NEW_PASSWORD_HINT}</p>
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">

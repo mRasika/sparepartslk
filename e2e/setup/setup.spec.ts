@@ -17,8 +17,8 @@ test("a new company is set up once through the browser", async ({ page, context 
     await page.getByLabel("Business name").fill("Silva Motors");
     await page.getByLabel("Your name").fill("Kamal Silva");
     await page.getByLabel("Email").fill("Owner@Silva.LK");
-    await page.getByLabel("Password", { exact: true }).fill("owner-pass-123");
-    await page.getByLabel("Password again").fill("owner-pass-123");
+    await page.getByLabel("Password", { exact: true }).fill("blue-ledger-pass-9");
+    await page.getByLabel("Password again").fill("blue-ledger-pass-9");
     await page.getByRole("button", { name: "Set up" }).click();
   };
 

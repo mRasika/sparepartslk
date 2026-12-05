@@ -1,6 +1,6 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 
-export const RESET_CODE_MINUTES = 15;
+export const RESET_CODE_MINUTES = 10;
 export const RESET_CODE_TRIES = 5;
 
 /** The only answer to "send me a code", whether or not anything was sent (no one learns who has a login). */
