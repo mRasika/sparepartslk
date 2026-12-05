@@ -1,9 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { auth } from "@/server/better-auth";
+import { auth, sessionTooOld } from "@/server/better-auth";
 
 /**
- * Sends signed-out visitors to /login and passes on Better Auth's cookie renewals (at most once a
- * day for the session, every few minutes for the cookie cache). Runs on Node, so it can read the
+ * Sends signed-out visitors to /login and passes on Better Auth's cookie renewals (at most once an
+ * hour for the session, every few minutes for the cookie cache). Runs on Node, so it can read the
  * session from Postgres when the cookie cache is stale.
  */
 export async function proxy(request: NextRequest) {
@@ -14,7 +14,8 @@ export async function proxy(request: NextRequest) {
       return null;
     });
 
-  if (!found?.response) {
+  // A session past its maximum lifetime (16 hours) is refused here and by every server-side check.
+  if (!found?.response || sessionTooOld(found.response.session.createdAt)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";

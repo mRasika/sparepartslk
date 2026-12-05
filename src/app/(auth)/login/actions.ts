@@ -1,9 +1,10 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/server/better-auth";
+import { KNOWN_DEVICE_COOKIE, KNOWN_DEVICE_DAYS } from "@/server/known-device";
 import { requestIp } from "@/server/request-ip";
 import { signIn } from "@/server/services/sign-in";
 
@@ -23,9 +24,23 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   const email = String(formData.get("email") ?? "");
   if (!parsed.success) return { error: parsed.error.issues[0].message, email };
 
-  const requestHeaders = await headers();
-  const result = await signIn({ ...parsed.data, ip: requestIp(requestHeaders), headers: requestHeaders });
+  const [requestHeaders, cookieStore] = await Promise.all([headers(), cookies()]);
+  const result = await signIn({
+    ...parsed.data,
+    ip: requestIp(requestHeaders),
+    headers: requestHeaders,
+    knownDevice: cookieStore.get(KNOWN_DEVICE_COOKIE)?.value,
+  });
   if (!result.ok) return { error: result.error, email };
+
+  // Only the login page reads it, so it is only sent there.
+  cookieStore.set(KNOWN_DEVICE_COOKIE, result.knownDevice, {
+    path: "/login",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: KNOWN_DEVICE_DAYS * 24 * 60 * 60,
+  });
 
   redirect("/dashboard");
 }

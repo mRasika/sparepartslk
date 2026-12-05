@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadActiveUser, requireRole, sessionUserFrom } from "@/server/auth";
+import { loadActiveUser, requireRole, sessionUserFrom, signedInUserFrom } from "@/server/auth";
 import { createLogin, endSessions } from "@/server/auth-admin";
 import { auth } from "@/server/better-auth";
 import { db } from "@/server/db/client";
@@ -24,7 +24,7 @@ describe("auth", () => {
 
   it("loadActiveUser returns the role for an active profile", async () => {
     const admin = await makeUser("admin");
-    await expect(loadActiveUser(admin.id)).resolves.toEqual(admin);
+    await expect(loadActiveUser(admin.id)).resolves.toEqual({ ...admin, mustChangePassword: false });
   });
 
   it("loadActiveUser returns null for an inactive profile", async () => {
@@ -106,5 +106,35 @@ describe("sessionUserFrom", () => {
     await expect(
       auth.api.signUpEmail({ body: { email: "new@shop.lk", password: "new-pass-123", name: "New" } }),
     ).rejects.toThrow();
+  });
+});
+
+describe("session limits and the must-change flag", () => {
+  beforeEach(resetDb);
+
+  it("ends a session 16 hours after sign-in, even one in use a minute ago", async () => {
+    const { id, email } = await login();
+    const headers = await signedInHeaders(email, PASSWORD);
+    await db
+      .update(session)
+      .set({ createdAt: new Date(Date.now() - 16 * 3_600_000 - 1000), updatedAt: new Date(Date.now() - 60_000) })
+      .where(eq(session.userId, id));
+    await expect(sessionUserFrom(headers)).resolves.toBeNull();
+    expect(await db.select().from(session).where(eq(session.userId, id))).toHaveLength(0);
+  });
+
+  it("keeps a session that is 15 hours old", async () => {
+    const { id, email } = await login();
+    const headers = await signedInHeaders(email, PASSWORD);
+    await db.update(session).set({ createdAt: new Date(Date.now() - 15 * 3_600_000) }).where(eq(session.userId, id));
+    await expect(sessionUserFrom(headers)).resolves.toMatchObject({ id });
+  });
+
+  it("a login that must change its password is signed in, but counts as signed out everywhere else", async () => {
+    const { id, email } = await login();
+    await db.update(profiles).set({ mustChangePassword: true }).where(eq(profiles.userId, id));
+    const headers = await signedInHeaders(email, PASSWORD);
+    await expect(signedInUserFrom(headers)).resolves.toMatchObject({ id, mustChangePassword: true });
+    await expect(sessionUserFrom(headers)).resolves.toBeNull();
   });
 });

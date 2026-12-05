@@ -15,7 +15,7 @@ Either way, that login is **signed out on every device** (phones, other PCs), an
 
 1. On the sign-in page, click **Forgot password?**
 2. Type the email you sign in with and click **Send code**.
-3. Open the email "Your Sparepartslk password code" and read the 6-digit code. It works for 15 minutes.
+3. Open the email "Your Sparepartslk password code" and read the 6-digit code. It works for 10 minutes.
 4. Back on the page, type the code, then the new password twice, and click **Save new password**.
 5. You're back on the sign-in page with "Password changed". Sign in with the new password.
 
@@ -38,7 +38,7 @@ On **Users**, each person has a **Can get emails** tick (also in **Add user**). 
 |---|---|
 | The page always says "If this email can get codes, we sent a 6-digit code", even for unknown emails | No one can use it to find out who has a login |
 | The code only goes to the email already on the login | No one can redirect it to their own inbox |
-| A code works for **15 minutes**, **once**, with **5 tries** | Guessing a 6-digit code is hopeless in 5 tries |
+| A code works for **10 minutes**, **once**, with **5 tries** | Guessing a 6-digit code is hopeless in 5 tries |
 | Asking for a new code cancels the old one | Only one live code per login |
 | At most **3 codes an hour and 10 a day** per email, **10 requests and 10 tries an hour** per device | Stops email flooding and slow guessing |
 | Every wrong, old or used code gets the same message: "The code is wrong or too old. Ask for a new code." | Gives nothing away |

@@ -19,7 +19,16 @@ function isUniqueViolation(e: unknown): boolean {
 
 /** Creates the user, its password (credential account) and the profile together. */
 export async function createLogin(
-  input: { id?: string; email: string; name: string; password: string; role: Role; canGetEmails?: boolean },
+  input: {
+    id?: string;
+    email: string;
+    name: string;
+    password: string;
+    role: Role;
+    canGetEmails?: boolean;
+    /** True when someone else chose this password: the person must choose their own first. */
+    mustChangePassword?: boolean;
+  },
   ex: Executor = db,
 ): Promise<{ id: string }> {
   const id = input.id ?? randomUUID();
@@ -35,6 +44,7 @@ export async function createLogin(
         fullName: input.name,
         role: input.role,
         canGetEmails: input.canGetEmails ?? false,
+        mustChangePassword: input.mustChangePassword ?? false,
       });
     });
   } catch (e) {
@@ -44,8 +54,17 @@ export async function createLogin(
   return { id };
 }
 
-/** New password for the login; every device it is signed in on is signed out. */
-export async function setPassword(userId: string, password: string, ex: Executor = db): Promise<void> {
+/**
+ * New password for the login; every device it is signed in on is signed out. `mustChange` says
+ * whether someone else chose it (the person must then choose their own); left out, the person chose
+ * it themself and the flag is cleared.
+ */
+export async function setPassword(
+  userId: string,
+  password: string,
+  ex: Executor = db,
+  opts: { mustChange?: boolean } = {},
+): Promise<void> {
   const hash = await hashPassword(password);
   await ex.transaction(async (tx) => {
     const updated = await tx
@@ -54,6 +73,7 @@ export async function setPassword(userId: string, password: string, ex: Executor
       .where(and(eq(account.userId, userId), eq(account.providerId, "credential")))
       .returning({ id: account.id });
     if (updated.length === 0) throw new NotFound("User not found");
+    await tx.update(profiles).set({ mustChangePassword: opts.mustChange ?? false }).where(eq(profiles.userId, userId));
     await tx.delete(session).where(eq(session.userId, userId));
   });
 }

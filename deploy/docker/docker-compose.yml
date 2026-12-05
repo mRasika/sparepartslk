@@ -70,6 +70,8 @@ services:
       FEATURE_SALES_TARGET: ${FEATURE_SALES_TARGET:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      # Empty: new passwords are checked against known data leaks. "off" for a server with no internet.
+      PASSWORD_BREACH_CHECK: ${PASSWORD_BREACH_CHECK:-}
       # Times are kept in UTC and shown in Sri Lanka time by the app itself, as on Vercel.
       TZ: UTC
       # Visitors only reach the app through the Cloudflare tunnel, which names their address here

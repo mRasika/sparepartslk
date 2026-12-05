@@ -5,6 +5,7 @@ import {
   Boxes,
   FileSignature,
   FileText,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -160,6 +161,14 @@ function UserBlock({ fullName, role }: { fullName: string; role: Role }) {
       </div>
       <div className="flex items-center">
         <ThemeMenu />
+        <Link
+          href="/password"
+          className="rounded-md p-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white focus-visible:outline-2 focus-visible:outline-sidebar-ring"
+          aria-label="Change password"
+          title="Change password"
+        >
+          <KeyRound className="size-4" />
+        </Link>
         <form action={logoutAction}>
           <button
             type="submit"

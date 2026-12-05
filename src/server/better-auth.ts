@@ -11,7 +11,20 @@ function secret(): string {
   return value;
 }
 
-const DAY = 60 * 60 * 24;
+const HOUR = 60 * 60;
+
+/** A session ends after this long without use (ASVS 5.0 7.3.1). Seconds. */
+export const SESSION_IDLE_SECONDS = 12 * HOUR;
+/**
+ * And always this long after signing in, however busy (7.3.2): every device signs in once a day,
+ * and never in the middle of a working day. Checked in src/server/auth.ts and src/proxy.ts. Seconds.
+ */
+export const SESSION_MAX_SECONDS = 16 * HOUR;
+
+/** True when a session that started at `createdAt` has passed the maximum lifetime. */
+export function sessionTooOld(createdAt: Date | string, now = new Date()): boolean {
+  return now.getTime() - new Date(createdAt).getTime() >= SESSION_MAX_SECONDS * 1000;
+}
 
 /**
  * Logins and sessions in the app's own Postgres. Email + password only; nobody can sign up (logins
@@ -30,8 +43,9 @@ export const auth = betterAuth({
     password: { hash: hashPassword, verify: verifyPassword },
   },
   session: {
-    expiresIn: 30 * DAY,
-    updateAge: DAY,
+    // Each use pushes the end out to 12 hours from now, at most once an hour (one write per hour).
+    expiresIn: SESSION_IDLE_SECONDS,
+    updateAge: HOUR,
     cookieCache: { enabled: true, maxAge: 5 * 60 },
   },
   advanced: { database: { generateId: "uuid" } },

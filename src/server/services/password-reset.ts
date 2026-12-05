@@ -1,5 +1,4 @@
 import { and, eq, sql } from "drizzle-orm";
-import { passwordSchema } from "@/lib/password";
 import {
   CODE_FAILED,
   checkCode,
@@ -12,6 +11,7 @@ import {
 import { displayName } from "@/lib/business-name";
 import { setPassword } from "@/server/auth-admin";
 import { db } from "@/server/db/client";
+import { type BreachCheck, passwordProblem } from "@/server/password-policy";
 import { passwordResetCodes, profiles } from "@/server/db/schema";
 import { sendEmail as realSendEmail, type SendEmail } from "@/server/email";
 import { findSettings } from "@/server/services/settings";
@@ -22,7 +22,7 @@ export const REQUESTS_PER_EMAIL_DAY = 10;
 export const REQUESTS_PER_DEVICE = 10;
 export const TRIES_PER_DEVICE = 10;
 
-export type ResetDeps = { send?: SendEmail; secret?: string };
+export type ResetDeps = { send?: SendEmail; secret?: string; breached?: BreachCheck };
 
 function resetSecret(deps: ResetDeps): string {
   const secret = deps.secret ?? process.env.BETTER_AUTH_SECRET;
@@ -104,9 +104,10 @@ export async function resetWithCode(
   const now = input.now ?? new Date();
   const email = normaliseEmail(input.email);
 
-  // Password problems first, so fixing a short password doesn't cost a code try.
-  const password = passwordSchema.safeParse(input.newPassword);
-  if (!password.success) return { ok: false, field: "newPassword", message: password.error.issues[0].message };
+  // Password problems first, so fixing a weak password doesn't cost a code try. Only the typed email
+  // is used as context (not the login's name), so the answer is the same whether it has a login.
+  const problem = await passwordProblem(input.newPassword, { email }, { breached: deps.breached });
+  if (problem) return { ok: false, field: "newPassword", message: problem };
   if (input.newPassword !== input.confirmPassword) {
     return { ok: false, field: "confirmPassword", message: "The two new passwords don't match" };
   }

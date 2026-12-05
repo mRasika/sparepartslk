@@ -4,6 +4,7 @@ import { passwordSchema } from "@/lib/password";
 import { requireRole, type Role, type SessionUser } from "@/server/auth";
 import { createLogin, endSessions, setPassword } from "@/server/auth-admin";
 import { db } from "@/server/db/client";
+import { passwordProblem } from "@/server/password-policy";
 import { passwordResetCodes, profiles } from "@/server/db/schema";
 import { DomainError, InvalidState, NotFound } from "@/server/errors";
 
@@ -32,12 +33,17 @@ export async function listUsers() {
     .orderBy(asc(profiles.fullName));
 }
 
-/** Creates the login (password, ready to use) and the matching profile together. Admin only. */
+/**
+ * Creates the login and the matching profile together. Admin only. The admin chose the password, so
+ * the person must choose their own on first sign-in.
+ */
 export async function createUser(user: SessionUser, input: NewUserInput): Promise<{ id: string }> {
   requireRole(user, "admin");
   const data = newUserSchema.parse(input);
   const [existing] = await db.select().from(profiles).where(eq(profiles.email, data.email));
   if (existing) throw new DomainError("Duplicate", `${data.email} already has an account`, { field: "email" });
+  const problem = await passwordProblem(data.password, { email: data.email, name: data.fullName });
+  if (problem) throw new DomainError("Validation", problem, { field: "password" });
 
   return createLogin({
     email: data.email,
@@ -45,6 +51,7 @@ export async function createUser(user: SessionUser, input: NewUserInput): Promis
     password: data.password,
     role: data.role,
     canGetEmails: data.canGetEmails,
+    mustChangePassword: true,
   });
 }
 
@@ -102,7 +109,8 @@ export async function setCanGetEmails(user: SessionUser, userId: string, on: boo
 
 /**
  * Admin sets a new password for a login (works with or without email). That login is signed out on
- * every device, and any password code already sent is thrown away.
+ * every device, and any password code already sent is thrown away. Someone else's login must then
+ * choose its own password on its next sign-in; an admin setting their own doesn't.
  */
 export async function setUserPassword(
   user: SessionUser,
@@ -112,11 +120,16 @@ export async function setUserPassword(
   requireRole(user, "admin");
   const parsed = passwordSchema.safeParse(password);
   if (!parsed.success) throw new DomainError("Validation", parsed.error.issues[0].message, { field: "password" });
-  const [target] = await db.select({ id: profiles.userId }).from(profiles).where(eq(profiles.userId, userId));
+  const [target] = await db
+    .select({ id: profiles.userId, email: profiles.email, fullName: profiles.fullName })
+    .from(profiles)
+    .where(eq(profiles.userId, userId));
   if (!target) throw new NotFound("User not found");
+  const problem = await passwordProblem(password, { email: target.email, name: target.fullName });
+  if (problem) throw new DomainError("Validation", problem, { field: "password" });
 
   await db.transaction(async (tx) => {
     await tx.delete(passwordResetCodes).where(eq(passwordResetCodes.userId, userId));
-    await setPassword(userId, password, tx);
+    await setPassword(userId, password, tx, { mustChange: userId !== user.id });
   });
 }
